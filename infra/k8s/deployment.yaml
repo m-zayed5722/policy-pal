@@ -1,0 +1,138 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policypal
+  namespace: default
+  labels:
+    app: policypal
+    version: v1
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: policypal
+  template:
+    metadata:
+      labels:
+        app: policypal
+        version: v1
+    spec:
+      containers:
+      - name: policypal
+        image: <ACR_NAME>.azurecr.io/policypal:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        env:
+        # Azure OpenAI Configuration
+        - name: AOAI_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              name: policypal-secrets
+              key: aoai-endpoint
+        - name: AOAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: policypal-secrets
+              key: aoai-api-key
+        - name: AOAI_CHAT_DEPLOYMENT
+          valueFrom:
+            configMapKeyRef:
+              name: policypal-config
+              key: aoai-chat-deployment
+        - name: AOAI_EMBED_DEPLOYMENT
+          valueFrom:
+            configMapKeyRef:
+              name: policypal-config
+              key: aoai-embed-deployment
+        - name: AOAI_API_VERSION
+          value: "2024-10-01-preview"
+        
+        # Cosmos DB Configuration
+        - name: COSMOS_CONN_STR
+          valueFrom:
+            secretKeyRef:
+              name: policypal-secrets
+              key: cosmos-conn-str
+        - name: COSMOS_DB
+          valueFrom:
+            configMapKeyRef:
+              name: policypal-config
+              key: cosmos-db
+        - name: COSMOS_COLL
+          valueFrom:
+            configMapKeyRef:
+              name: policypal-config
+              key: cosmos-coll
+        
+        # Application Configuration
+        - name: DEFAULT_TENANT
+          value: "manu-demo"
+        - name: LOG_LEVEL
+          value: "INFO"
+        - name: PORT
+          value: "8080"
+        - name: AUTH_REQUIRED
+          value: "true"
+        
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+        
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+            - ALL
+      
+      securityContext:
+        fsGroup: 1000
+      
+      # Image pull secret for ACR
+      imagePullSecrets:
+      - name: acr-secret
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: policypal-config
+  namespace: default
+data:
+  aoai-chat-deployment: "gpt-4o-mini"
+  aoai-embed-deployment: "text-embedding-3-large"
+  cosmos-db: "policypal"
+  cosmos-coll: "chunks"
+
+---
+# Secret template - fill in actual values
+# kubectl create secret generic policypal-secrets \
+#   --from-literal=aoai-endpoint='https://your-aoai.openai.azure.com' \
+#   --from-literal=aoai-api-key='your-key' \
+#   --from-literal=cosmos-conn-str='mongodb://...'
